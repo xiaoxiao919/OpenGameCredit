@@ -215,6 +215,13 @@ def update_result(qq, res, state, err=""):
             c.execute("""UPDATE accounts SET state=?,err=?,query_at=?
                          WHERE qq=?""", (state, err, now, qq))
 
+
+def mark_credential_expired(qq):
+    """Record a locally detected expiry without claiming a query was run."""
+    with conn() as c:
+        c.execute("UPDATE accounts SET state='expired',err=? WHERE qq=?",
+                  ("凭据过期，需重新扫码", qq))
+
 def delete(qq):
     with conn() as c:
         c.execute("DELETE FROM accounts WHERE qq=?", (qq,))

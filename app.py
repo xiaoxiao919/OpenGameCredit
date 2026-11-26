@@ -1,4 +1,4 @@
-"""app.py — OpenGameCredit v2.0.1 图形界面
+"""app.py — OpenGameCredit v2.0.2 图形界面
 
    启动: python app.py
 
@@ -15,17 +15,18 @@ from PIL import Image, ImageTk
 
 from login_oauth import OAuthPTLogin, LoginError, QrExpired
 from query import query_credit, query_credit_token
-from store import (all_accounts, update_result, update_bw, update_oauth,
-                   update_qb_value, ensure_account, delete, APP_DIR)
+from store import (all_accounts, update_result, mark_credential_expired,
+                   update_bw, update_oauth, update_qb_value, ensure_account,
+                   delete, APP_DIR)
 from bw import check as bw_check, WHITE, BLACK, DEAD
 from worker import Scheduler
-from utils import jwt_exp, days_left
+from utils import credential_expiry, days_left
 
 THEME = "clam"          # vista 主题无法自定义配色，换 clam 才能做出扁平卡片风
 
 QR_PX = 148             # 二维码显示边长（NEAREST 放大保持锐利）
 POLL_MS = 60            # UI 事件队列轮询间隔
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.0.2"
 ELLIPSIS = "..."
 
 # ── 设计令牌 ───────────────────────────────────────────
@@ -1134,18 +1135,24 @@ class App:
         else:
             # 全部：仍先按 exp 剔除已过期，一个包都不发
             now = time.time()
-            def _exp(a):
-                return jwt_exp(a.get("gs_code", "")) or int(a.get("oa_exp", 0) or 0)
-            dead = [a["qq"] for a in accs if _exp(a) and _exp(a) <= now]
+            dead = [a for a in accs
+                    if (exp := credential_expiry(a)) and exp <= now]
             if dead:
+                for account in dead:
+                    mark_credential_expired(account["qq"])
+                self.reload_table(log=False)
+
+                expired_accounts = "\n".join(
+                    f"{(a.get('nick') or '').strip() or '未设置昵称'}（QQ {a['qq']}）"
+                    for a in dead)
                 if not messagebox.askyesno(
                         "凭据过期",
                         f"有 {len(dead)} 个账号凭据已过期（需重新扫码）。\n"
+                        f"\n过期账号：\n{expired_accounts}\n\n"
                         f"跳过它们并继续刷新其余账号？"):
                     return
-                accs = [a for a in accs if a["qq"] not in dead]
-                for qq in dead:
-                    update_result(qq, _EMPTY, "expired", "凭据过期，需重新扫码")
+                expired_qqs = {a["qq"] for a in dead}
+                accs = [a for a in accs if a["qq"] not in expired_qqs]
 
         self.busy = True
         self._set_buttons(False)
@@ -1311,7 +1318,7 @@ class App:
             w.writerow(["QQ号", "昵称", "信用分", "Q币余额", "凭据剩余天数", "凭据到期",
                         "状态", "黑白", "分数更新时间", "最近查询", "备注"])
             for a in all_accounts():
-                exp = jwt_exp(a["gs_code"])
+                exp = credential_expiry(a)
                 qb = a.get("qb", 0)
                 qb_txt = (f"{qb / 100.0:.2f}"
                           if ((a.get("oa_token") or a.get("pay_token")) and qb) else "")

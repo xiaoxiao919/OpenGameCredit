@@ -86,6 +86,16 @@ def jwt_exp(jwt: str) -> int:
     except (ValueError, TypeError):
         return 0
 
+
+def credential_expiry(account: dict) -> int:
+    """Return the expiry of the credential the credit query will actually use."""
+    if account.get("oa_token"):
+        try:
+            return int(account.get("oa_exp", 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+    return int(jwt_exp(account.get("gs_code", "")) or 0)
+
 def days_left(exp_ts: int) -> int:
     if exp_ts <= 0:
         return 0

@@ -2,7 +2,7 @@
 import threading, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from query import query_credit
-from utils import jwt_exp
+from utils import credential_expiry
 
 class Scheduler:
     def __init__(self, workers=3, min_interval=0.3, breaker=5, query=None):
@@ -26,7 +26,7 @@ class Scheduler:
     def _one(self, acc):
         if self.stop_flag: return acc, None, "已取消"
         # ★ 发请求前先查 exp，过期的一个包都不发
-        exp = jwt_exp(acc.get("gs_code", "")) or int(acc.get("oa_exp", 0) or 0)
+        exp = credential_expiry(acc)
         if exp and exp <= time.time():
             return acc, None, "凭据已过期"
 
